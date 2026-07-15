@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Scam &amp; Spam Number Tracker</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="logo">🛡️</span>
+        <div>
+          <h1>Scam &amp; Spam Tracker</h1>
+          <p class="tagline">Phone &amp; email intelligence + community reputation</p>
+        </div>
+      </div>
+      <div class="theme-toggle">
+        <button class="theme-btn active" data-theme="dark" title="Dark mode">🌙</button>
+        <button class="theme-btn" data-theme="light" title="Light mode">☀️</button>
+        <button class="theme-btn" data-theme="high-contrast" title="High contrast">◐</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="honesty-note">
+    <strong>How "location" works:</strong> this shows the number's <em>registration region</em>
+    (country / area / carrier) and its <em>reported reputation</em> — not a live GPS position.
+    Pinpointing a live phone location from its number requires a carrier or a court order, and any
+    app claiming to do it is itself a scam.
+  </div>
+
+  <main class="container">
+    <!-- ================= LOOKUP TABS ================= -->
+    <section class="card lookup-card">
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="phone">📱 Phone Number</button>
+        <button class="tab-btn" data-tab="email">📧 Email Address</button>
+      </div>
+
+      <!-- Phone lookup -->
+      <div class="tab-panel active" id="tab-phone">
+        <form id="lookup-form" class="lookup-form">
+          <div class="field grow">
+            <label for="number">Phone number</label>
+            <input type="tel" id="number" name="number" autocomplete="off" spellcheck="false"
+                   placeholder="e.g. +1 415 555 2671 or +92 300 1234567" required>
+          </div>
+          <div class="field">
+            <label for="region">Default region</label>
+            <select id="region" name="region">
+              <option value="">Auto (needs +code)</option>
+              {% for c in countries %}
+              <option value="{{ c.code }}">{{ c.name }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <button type="submit" class="btn primary" id="lookup-btn">Look up</button>
+        </form>
+        <div class="samples">
+          Try:
+          <button class="chip" data-num="+14155552671">+1 415 555 2671</button>
+          <button class="chip" data-num="+442071838750">+44 20 7183 8750</button>
+          <button class="chip" data-num="+919867123456">+91 98671 23456</button>
+          <button class="chip" data-num="+18005551212">+1 800 555 1212</button>
+          <button class="chip" data-num="+923001234567">+92 300 1234567</button>
+        </div>
+        <p id="lookup-error" class="error-msg" hidden></p>
+      </div>
+
+      <!-- Email lookup -->
+      <div class="tab-panel" id="tab-email">
+        <form id="email-form" class="lookup-form">
+          <div class="field grow">
+            <label for="email-input">Email address</label>
+            <input type="email" id="email-input" name="email" autocomplete="off" spellcheck="false"
+                   placeholder="e.g. suspicious@example.com" required>
+          </div>
+          <button type="submit" class="btn primary" id="email-btn">Analyze</button>
+        </form>
+        <p id="email-error" class="error-msg" hidden></p>
+      </div>
+    </section>
+
+    <!-- ================= SEARCH HISTORY ================= -->
+    <section class="card" id="history-section" hidden>
+      <div class="card-head">
+        <h3>Recent lookups</h3>
+        <button class="history-clear" id="clear-history">Clear all</button>
+      </div>
+      <ul class="history-list" id="history-list"></ul>
+    </section>
+
+    <!-- ================= PHONE RESULT ================= -->
+    <section id="result" class="result" hidden>
+      <div class="card risk-card" id="risk-card">
+        <div class="risk-gauge">
+          <div class="gauge-ring" id="gauge-ring">
+            <div class="gauge-inner">
+              <span class="gauge-score" id="gauge-score">0</span>
+              <span class="gauge-max">/100</span>
+            </div>
+          </div>
+          <div class="risk-band" id="risk-band">—</div>
+        </div>
+        <div class="risk-detail">
+          <h2 id="result-number">—</h2>
+          <div class="badges" id="result-badges"></div>
+          <ul class="reasons" id="risk-reasons"></ul>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card details-card">
+          <h3>Number intelligence</h3>
+          <dl class="kv" id="details-kv"></dl>
+          <div class="btn-group">
+            <button class="btn secondary" id="export-pdf">📄 Export PDF</button>
+            <button class="btn secondary" id="run-osint">🔍 Owner Lookup</button>
+          </div>
+        </div>
+
+        <div class="card report-card">
+          <h3>Report this number</h3>
+          <p class="muted">Seen this number used for spam or fraud? Add it to the community database.</p>
+          <form id="report-form">
+            <label for="category">Category</label>
+            <select id="category" name="category" required>
+              {% for c in categories %}
+              <option value="{{ c.id }}">{{ c.label }}</option>
+              {% endfor %}
+            </select>
+            <label for="comment">What happened? (optional)</label>
+            <textarea id="comment" name="comment" rows="3" maxlength="500"
+                      placeholder="e.g. Claimed to be from my bank asking for an OTP"></textarea>
+            <button type="submit" class="btn danger" id="report-btn">Report as spam / scam</button>
+            <p id="report-msg" class="ok-msg" hidden></p>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= OSINT RESULTS ================= -->
+    <section id="osint-section" class="result" hidden>
+      <div class="card osint-card">
+        <div class="card-head">
+          <h3>🔍 Owner Lookup — OSINT Intelligence</h3>
+          <span class="muted">Publicly available data &amp; search links</span>
+        </div>
+
+        <div id="osint-loading" class="muted" hidden>Searching public sources...</div>
+
+        <!-- Google Dorks -->
+        <div class="osint-group" id="osint-dorks" hidden>
+          <h4>Google Dork Queries</h4>
+          <p class="muted" style="font-size:13px;margin:0 0 10px">Search these on Google to find the number on public websites, forums &amp; data leaks</p>
+          <div class="osint-links" id="dorks-links"></div>
+        </div>
+
+        <!-- Social Media -->
+        <div class="osint-group" id="osint-social" hidden>
+          <h4>Social Media &amp; Messaging</h4>
+          <p class="muted" style="font-size:13px;margin:0 0 10px">Check if the number is registered on these platforms</p>
+          <div class="osint-links" id="social-links"></div>
+        </div>
+
+        <!-- Reverse Lookup -->
+        <div class="osint-group" id="osint-reverse" hidden>
+          <h4>Reverse Phone Lookup Services</h4>
+          <p class="muted" style="font-size:13px;margin:0 0 10px">Free services that may show caller identity from crowd-sourced data</p>
+          <div class="osint-links" id="reverse-links"></div>
+        </div>
+
+        <!-- Search Engines -->
+        <div class="osint-group" id="osint-search" hidden>
+          <h4>Search Engines</h4>
+          <div class="osint-links" id="search-links"></div>
+        </div>
+
+        <!-- Breach Check -->
+        <div class="osint-group" id="osint-breach" hidden>
+          <h4>Data Breach Check</h4>
+          <p class="muted" style="font-size:13px;margin:0 0 10px">Check if this number appeared in known data breaches</p>
+          <div class="osint-links" id="breach-links"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= EMAIL RESULT ================= -->
+    <section id="email-result" class="result" hidden>
+      <div class="card risk-card" id="email-risk-card">
+        <div class="risk-gauge">
+          <div class="gauge-ring" id="email-gauge-ring">
+            <div class="gauge-inner">
+              <span class="gauge-score" id="email-gauge-score">0</span>
+              <span class="gauge-max">/100</span>
+            </div>
+          </div>
+          <div class="risk-band" id="email-risk-band">—</div>
+        </div>
+        <div class="risk-detail">
+          <h2 id="email-result-address">—</h2>
+          <div class="badges" id="email-result-badges"></div>
+          <ul class="reasons" id="email-risk-reasons"></ul>
+        </div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Email intelligence</h3>
+          <dl class="kv" id="email-details-kv"></dl>
+        </div>
+        <div class="card">
+          <h3>Report this email</h3>
+          <p class="muted">Flag a suspicious email address for the community.</p>
+          <form id="email-report-form">
+            <label for="email-category">Category</label>
+            <select id="email-category" name="category" required>
+              {% for c in categories %}
+              <option value="{{ c.id }}">{{ c.label }}</option>
+              {% endfor %}
+            </select>
+            <label for="email-comment">What happened? (optional)</label>
+            <textarea id="email-comment" name="comment" rows="3" maxlength="500"
+                      placeholder="e.g. Phishing email pretending to be from my bank"></textarea>
+            <button type="submit" class="btn danger" id="email-report-btn">Report as spam / scam</button>
+            <p id="email-report-msg" class="ok-msg" hidden></p>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= MAP ================= -->
+    <section class="card map-card">
+      <div class="card-head">
+        <h3>Report map</h3>
+        <span class="muted">Registration regions of the looked-up number &amp; community reports</span>
+      </div>
+      <div id="map"></div>
+      <div id="map-fallback" class="map-fallback" hidden>
+        Map tiles couldn't load (offline). Region data is still shown in the results above.
+      </div>
+    </section>
+
+    <!-- ================= DASHBOARD ================= -->
+    <section class="dashboard">
+      <div class="stat-tiles">
+        <div class="tile">
+          <span class="tile-num" id="stat-reports">0</span>
+          <span class="tile-label">Phone reports</span>
+        </div>
+        <div class="tile">
+          <span class="tile-num" id="stat-numbers">0</span>
+          <span class="tile-label">Numbers flagged</span>
+        </div>
+        <div class="tile">
+          <span class="tile-num" id="stat-email-reports">0</span>
+          <span class="tile-label">Email reports</span>
+        </div>
+      </div>
+
+      <div class="date-filter">
+        <div class="field">
+          <label for="date-from">From</label>
+          <input type="date" id="date-from">
+        </div>
+        <div class="field">
+          <label for="date-to">To</label>
+          <input type="date" id="date-to">
+        </div>
+        <button class="btn secondary" id="filter-btn">Filter</button>
+        <button class="btn secondary" id="clear-filter-btn">Clear</button>
+      </div>
+
+      <div class="export-bar">
+        <span class="muted">Export:</span>
+        <button class="btn secondary" id="export-json">📥 JSON</button>
+        <button class="btn secondary" id="export-csv">📥 CSV</button>
+      </div>
+
+      <div class="grid-2">
+        <div class="card">
+          <h3>Most-reported numbers</h3>
+          <div class="table-wrap">
+            <table class="data-table" id="top-table">
+              <thead><tr><th>Number</th><th>Country</th><th class="num">Reports</th></tr></thead>
+              <tbody><tr><td colspan="3" class="muted">No reports yet.</td></tr></tbody>
+            </table>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Recent reports</h3>
+          <ul class="feed" id="recent-feed">
+            <li class="muted">No reports yet — be the first to flag a scammer.</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <p>Phone metadata via Google's libphonenumber. Reputation is community-sourced —
+       treat it as a signal, not proof. Built as a defensive, consumer-protection tool.</p>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>
